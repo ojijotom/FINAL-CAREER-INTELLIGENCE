@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { studentProfile } from "../../data/mockData";
+
 
 export default function Profile() {
   const [saved, setSaved] = useState(false);

@@ -1,10 +1,12 @@
-﻿import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import { uploadStudentDocument } from "../../api";
 import { useAuth } from "../../auth/AuthContext";
+import { useToast } from "../../components/ToastProvider";
 
 export default function TranscriptUpload() {
   const { accessToken } = useAuth();
+  const { showToast } = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -47,10 +49,10 @@ export default function TranscriptUpload() {
 
     try {
       const result = await uploadStudentDocument(accessToken, file, "transcript");
-      setMessage(`Success: ${result.document.original_filename} was uploaded. Review status: ${result.document.review_status}.`);
+      showToast(`${result.document.original_filename} was uploaded successfully. Review status: ${result.document.review_status}.`, "success");
       setFile(null);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Transcript upload failed.");
+      showToast(error instanceof Error ? error.message : "Transcript upload failed.", "error");
     } finally {
       setUploading(false);
     }
@@ -71,7 +73,7 @@ export default function TranscriptUpload() {
 
           <label className="mt-6 flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 p-8 text-center hover:border-blue-500">
             <span className="text-lg font-semibold text-slate-800">Choose your transcript</span>
-            <span className="mt-2 text-sm text-slate-500">PDF or DOCX · Maximum 5 MB</span>
+            <span className="mt-2 text-sm text-slate-500">PDF or DOCX � Maximum 5 MB</span>
             <input
               type="file"
               accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -113,4 +115,5 @@ export default function TranscriptUpload() {
     </div>
   );
 }
+
 

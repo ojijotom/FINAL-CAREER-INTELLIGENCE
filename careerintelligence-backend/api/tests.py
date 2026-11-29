@@ -13,10 +13,14 @@ from .models import (
     Skill,
     StudentSkill,
     Vacancy,
+    Career,
     VacancySkill,
     JobApplication,
+    Notification,
     StudentDocument,
     IntelligenceAnalysis,
+    SkillDiscovery,
+    SkillDiscoveryOccurrence,
 )
 from types import SimpleNamespace
 from django.contrib.auth.models import AnonymousUser
@@ -57,7 +61,7 @@ class AuthenticationAPITests(TestCase):
 
         self.password = "CareerTest@2026Secure"
 
-    def register_user(self, role="student", username="teststudent"):
+    def register_user(self, role="student", username="teststudent", university_id=None):
         data = {
             "username": username,
             "email": f"{username}@example.com",
@@ -68,6 +72,9 @@ class AuthenticationAPITests(TestCase):
             "role": role,
             "phone_number": "0700000000",
         }
+
+        if university_id is not None:
+            data["university_id"] = university_id
 
         if role == "employer":
             data["company_name"] = "Test Technologies"
@@ -97,6 +104,84 @@ class AuthenticationAPITests(TestCase):
         )
         self.assertIn("access", response.data["tokens"])
         self.assertIn("refresh", response.data["tokens"])
+
+    def test_student_registration_with_verified_university(self):
+        university_response = self.register_user(
+            role="university",
+            username="verifieduniversity",
+        )
+        self.assertEqual(university_response.status_code, status.HTTP_201_CREATED)
+
+        university_user = User.objects.get(username="verifieduniversity")
+        university = university_user.career_profile.university_profile
+        university.is_verified = True
+        university.save(update_fields=["is_verified"])
+
+        response = self.register_user(
+            username="studentwithuniversity",
+            university_id=university.id,
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        student_user = User.objects.get(username="studentwithuniversity")
+        self.assertEqual(
+            student_user.career_profile.student_profile.university_id,
+            university.id,
+        )
+
+    def test_student_can_register_without_university(self):
+        response = self.register_user(username="studentwithoutuniversity")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        student_user = User.objects.get(username="studentwithoutuniversity")
+        self.assertIsNone(
+            student_user.career_profile.student_profile.university
+        )
+
+    def test_student_cannot_select_unverified_university(self):
+        university_response = self.register_user(
+            role="university",
+            username="unverifieduniversity",
+        )
+        self.assertEqual(university_response.status_code, status.HTTP_201_CREATED)
+
+        university_user = User.objects.get(username="unverifieduniversity")
+        university = university_user.career_profile.university_profile
+
+        response = self.register_user(
+            username="studentselectingunverified",
+            university_id=university.id,
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            User.objects.filter(username="studentselectingunverified").exists()
+        )
+
+    def test_employer_cannot_select_university(self):
+        university_response = self.register_user(
+            role="university",
+            username="universityforemployer",
+        )
+        self.assertEqual(university_response.status_code, status.HTTP_201_CREATED)
+
+        university_user = User.objects.get(username="universityforemployer")
+        university = university_user.career_profile.university_profile
+        university.is_verified = True
+        university.save(update_fields=["is_verified"])
+
+        response = self.register_user(
+            role="employer",
+            username="employerselectinguniversity",
+            university_id=university.id,
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            User.objects.filter(username="employerselectinguniversity").exists()
+        )
 
     def test_employer_registration(self):
         response = self.register_user(
@@ -278,9 +363,14 @@ class RolePermissionTests(TestCase):
             username="permission_university",
             password="TestPassword@2026",
         )
-        UserProfile.objects.create(
+        university_profile = UserProfile.objects.create(
             user=self.university,
             role=UserProfile.Role.UNIVERSITY,
+        )
+        UniversityProfile.objects.create(
+            user_profile=university_profile,
+            institution_name="Test University",
+            is_verified=True,
         )
 
     def check_permission(self, permission_class, user):
@@ -771,6 +861,94 @@ class StudentProfileEndpointTests(TestCase):
             "Kenya",
         )
 
+    def test_student_can_join_a_verified_university(self):
+        university_user = User.objects.create_user(
+            username="verified_profile_university",
+            email="verified@example.com",
+            password=self.password,
+        )
+        university_user_profile = UserProfile.objects.create(
+            user=university_user,
+            role=UserProfile.Role.UNIVERSITY,
+        )
+        university = UniversityProfile.objects.create(
+            user_profile=university_user_profile,
+            institution_name="Verified Test University",
+            is_verified=True,
+        )
+
+        self.client.force_authenticate(user=self.student_user)
+
+        response = self.client.patch(
+            self.url,
+            {"university": university.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.university_id, university.id)
+
+    def test_student_cannot_join_an_unverified_university(self):
+        university_user = User.objects.create_user(
+            username="unverified_profile_university",
+            email="unverified@example.com",
+            password=self.password,
+        )
+        university_user_profile = UserProfile.objects.create(
+            user=university_user,
+            role=UserProfile.Role.UNIVERSITY,
+        )
+        university = UniversityProfile.objects.create(
+            user_profile=university_user_profile,
+            institution_name="Unverified Test University",
+        )
+
+        self.client.force_authenticate(user=self.student_user)
+
+        response = self.client.patch(
+            self.url,
+            {"university": university.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.student.refresh_from_db()
+        self.assertIsNone(self.student.university)
+
+    def test_student_can_leave_their_university(self):
+        university_user = User.objects.create_user(
+            username="clear_profile_university",
+            email="clear@example.com",
+            password=self.password,
+        )
+        university_user_profile = UserProfile.objects.create(
+            user=university_user,
+            role=UserProfile.Role.UNIVERSITY,
+        )
+        university = UniversityProfile.objects.create(
+            user_profile=university_user_profile,
+            institution_name="University To Leave",
+            is_verified=True,
+        )
+
+        self.student.university = university
+        self.student.save(update_fields=["university"])
+
+        self.client.force_authenticate(user=self.student_user)
+
+        response = self.client.patch(
+            self.url,
+            {"university": None},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.student.refresh_from_db()
+        self.assertIsNone(self.student.university)
     def test_student_cannot_access_another_students_profile(self):
         self.client.force_authenticate(
             user=self.other_student_user
@@ -882,14 +1060,13 @@ class StudentSkillsEndpointTests(TestCase):
     def authenticate_student(self):
         self.client.force_authenticate(user=self.student_user)
 
-    def test_unauthenticated_user_cannot_access_catalogue(self):
+    def test_unauthenticated_user_can_access_public_catalogue(self):
         response = self.client.get(self.catalogue_url)
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_401_UNAUTHORIZED,
+            status.HTTP_200_OK,
         )
-
     def test_authenticated_user_can_view_active_skill_catalogue(self):
         self.authenticate_student()
 
@@ -1585,3 +1762,590 @@ class StudentDocumentEndpointTests(TestCase):
             response.status_code,
             status.HTTP_404_NOT_FOUND,
         )
+
+class PublicVacancyBrowsingTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        employer_user = User.objects.create_user(
+            username="public_test_employer",
+            password="TestPassword@2026",
+        )
+        employer_profile = UserProfile.objects.create(
+            user=employer_user,
+            role=UserProfile.Role.EMPLOYER,
+        )
+        employer = EmployerProfile.objects.create(
+            user_profile=employer_profile,
+            company_name="Public Test Company",
+        )
+
+        self.active_vacancy = Vacancy.objects.create(
+            employer=employer,
+            title="Active Python Developer",
+            description="A currently available position.",
+            status=Vacancy.Status.ACTIVE,
+        )
+
+        self.draft_vacancy = Vacancy.objects.create(
+            employer=employer,
+            title="Draft Python Developer",
+            description="A vacancy that is not published.",
+            status=Vacancy.Status.DRAFT,
+        )
+
+        self.expired_vacancy = Vacancy.objects.create(
+            employer=employer,
+            title="Expired Python Developer",
+            description="A vacancy whose closing date has passed.",
+            status=Vacancy.Status.ACTIVE,
+            closing_date=timezone.localdate() - timedelta(days=1),
+        )
+
+        self.client = APIClient()
+
+    def test_guest_can_view_only_active_non_expired_vacancies(self):
+        response = self.client.get("/api/student/vacancies/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        returned_titles = [
+            vacancy["title"] for vacancy in response.data
+        ]
+
+        self.assertIn("Active Python Developer", returned_titles)
+        self.assertNotIn("Draft Python Developer", returned_titles)
+        self.assertNotIn("Expired Python Developer", returned_titles)
+
+class PublicCareerBrowsingTests(TestCase):
+    def setUp(self):
+        Career.objects.create(
+            title="Active Data Analyst",
+            industry="Technology",
+            description="Analyse and interpret data.",
+            education_level="Bachelor's degree",
+            is_active=True,
+        )
+
+        Career.objects.create(
+            title="Inactive Software Developer",
+            industry="Technology",
+            description="Develop software applications.",
+            education_level="Bachelor's degree",
+            is_active=False,
+        )
+
+        self.client = APIClient()
+
+    def test_guest_can_view_only_active_careers(self):
+        response = self.client.get("/api/careers/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        returned_titles = [
+            career["title"] for career in response.data
+        ]
+
+        self.assertIn("Active Data Analyst", returned_titles)
+        self.assertNotIn("Inactive Software Developer", returned_titles)
+
+        active_career = response.data[0]
+        self.assertIn("industry", active_career)
+        self.assertIn("description", active_career)
+        self.assertIn("skill_requirements", active_career)
+
+
+
+class ApplicationWorkflowTests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+
+        self.student_user = self.create_user("workflow_student", UserProfile.Role.STUDENT)
+        self.other_student_user = self.create_user("workflow_other_student", UserProfile.Role.STUDENT)
+        self.student_user.email = "student@example.test"
+        self.student_user.save(update_fields=["email"])
+        self.employer_user = self.create_user("workflow_employer", UserProfile.Role.EMPLOYER)
+        self.other_employer_user = self.create_user("workflow_other_employer", UserProfile.Role.EMPLOYER)
+
+        self.student = StudentProfile.objects.create(
+            user_profile=self.student_user.career_profile,
+        )
+        self.other_student = StudentProfile.objects.create(
+            user_profile=self.other_student_user.career_profile,
+        )
+
+        self.employer = EmployerProfile.objects.create(
+            user_profile=self.employer_user.career_profile,
+            company_name="Workflow Company",
+        )
+        self.other_employer = EmployerProfile.objects.create(
+            user_profile=self.other_employer_user.career_profile,
+            company_name="Other Workflow Company",
+        )
+
+        self.vacancy = Vacancy.objects.create(
+            employer=self.employer,
+            title="Backend Developer",
+            description="Backend development role.",
+            status=Vacancy.Status.ACTIVE,
+        )
+
+        self.second_vacancy = Vacancy.objects.create(
+            employer=self.employer,
+            title="Junior Developer",
+            description="Junior development role.",
+            status=Vacancy.Status.ACTIVE,
+        )
+
+        self.other_vacancy = Vacancy.objects.create(
+            employer=self.other_employer,
+            title="Software Developer",
+            description="Other company role.",
+            status=Vacancy.Status.ACTIVE,
+        )
+
+        self.application = JobApplication.objects.create(
+            student=self.student,
+            vacancy=self.vacancy,
+        )
+        self.other_application = JobApplication.objects.create(
+            student=self.other_student,
+            vacancy=self.other_vacancy,
+        )
+
+    def create_user(self, username, role):
+        user = get_user_model().objects.create_user(
+            username=username,
+            password="TestPassword@2026",
+        )
+        UserProfile.objects.create(user=user, role=role)
+        return user
+
+    def test_student_can_apply_for_active_vacancy(self):
+        self.client.force_authenticate(user=self.student_user)
+
+        response = self.client.post(
+            "/api/student/applications/",
+            {
+                "vacancy": self.second_vacancy.id,
+                "cover_letter": "I am interested in this opportunity.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(
+            JobApplication.objects.filter(
+                student=self.student,
+                vacancy=self.second_vacancy,
+            ).exists()
+        )
+
+    def test_student_cannot_apply_twice(self):
+        self.client.force_authenticate(user=self.student_user)
+
+        response = self.client.post(
+            "/api/student/applications/",
+            {"vacancy": self.vacancy.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_student_sees_only_own_applications(self):
+        self.client.force_authenticate(user=self.student_user)
+
+        response = self.client.get("/api/student/applications/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["id"], self.application.id)
+
+    def test_employer_sees_only_applications_for_own_vacancies(self):
+        self.client.force_authenticate(user=self.employer_user)
+
+        response = self.client.get("/api/employer/applications/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["id"], self.application.id)
+
+    def test_employer_can_update_application_status(self):
+        self.client.force_authenticate(user=self.employer_user)
+
+        response = self.client.patch(
+            f"/api/employer/applications/{self.application.id}/",
+            {"status": "reviewing"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.application.refresh_from_db()
+        self.assertEqual(self.application.status, "reviewing")
+        notification = Notification.objects.get(
+            student=self.student,
+            application=self.application,
+        )
+        self.assertEqual(notification.title, "Application status updated")
+        self.assertIn("Reviewing", notification.message)
+
+    @override_settings(DEFAULT_FROM_EMAIL="no-reply@example.test")
+    def test_employer_status_change_sends_student_email(self):
+        self.client.force_authenticate(user=self.employer_user)
+
+        with patch("api.views.send_mail") as mocked_send_mail:
+            response = self.client.patch(
+                f"/api/employer/applications/{self.application.id}/",
+                {"status": "reviewing"},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        mocked_send_mail.assert_called_once()
+
+        email_arguments = mocked_send_mail.call_args.kwargs
+        self.assertEqual(
+            email_arguments["recipient_list"],
+            ["student@example.test"],
+        )
+        self.assertIn("Backend Developer", email_arguments["message"])
+        self.assertIn("Reviewing", email_arguments["message"])
+
+    def test_unchanged_application_status_does_not_send_duplicate_email(self):
+        self.application.status = "reviewing"
+        self.application.save(update_fields=["status"])
+
+        self.client.force_authenticate(user=self.employer_user)
+
+        with patch("api.views.send_mail") as mocked_send_mail:
+            response = self.client.patch(
+                f"/api/employer/applications/{self.application.id}/",
+                {"status": "reviewing"},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        mocked_send_mail.assert_not_called()
+    def test_employer_cannot_update_another_employers_application(self):
+        self.client.force_authenticate(user=self.employer_user)
+
+        response = self.client.patch(
+            f"/api/employer/applications/{self.other_application.id}/",
+            {"status": "reviewing"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+
+
+
+
+    def test_student_sees_only_own_notifications(self):
+        own_notification = Notification.objects.create(
+            student=self.student,
+            application=self.application,
+            title="Application update",
+            message="Your application is under review.",
+        )
+        Notification.objects.create(
+            student=self.other_student,
+            application=self.other_application,
+            title="Other update",
+            message="Another student's notification.",
+        )
+
+        self.client.force_authenticate(user=self.student_user)
+        response = self.client.get("/api/student/notifications/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["id"], own_notification.id)
+
+    def test_student_can_mark_own_notification_as_read(self):
+        notification = Notification.objects.create(
+            student=self.student,
+            application=self.application,
+            title="Application update",
+            message="Your application is under review.",
+        )
+
+        self.client.force_authenticate(user=self.student_user)
+        response = self.client.patch(
+            f"/api/student/notifications/{notification.id}/",
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        notification.refresh_from_db()
+        self.assertTrue(notification.is_read)
+
+    def test_student_cannot_mark_another_students_notification_as_read(self):
+        notification = Notification.objects.create(
+            student=self.other_student,
+            application=self.other_application,
+            title="Application update",
+            message="Another student's notification.",
+        )
+
+        self.client.force_authenticate(user=self.student_user)
+        response = self.client.patch(
+            f"/api/student/notifications/{notification.id}/",
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+
+
+
+
+class UniversityAnalyticsEndpointTests(TestCase):
+    """Test institution-scoped university dashboard analytics."""
+
+    def setUp(self):
+        self.client = APIClient()
+
+        self.university_user = self.create_user(
+            "analytics_university_one", UserProfile.Role.UNIVERSITY
+        )
+        self.other_university_user = self.create_user(
+            "analytics_university_two", UserProfile.Role.UNIVERSITY
+        )
+        self.student_user = self.create_user(
+            "analytics_student_one", UserProfile.Role.STUDENT
+        )
+        self.other_student_user = self.create_user(
+            "analytics_student_two", UserProfile.Role.STUDENT
+        )
+
+        self.university = UniversityProfile.objects.create(
+            user_profile=self.university_user.career_profile,
+            institution_name="Analytics University One",
+            is_verified=True,
+        )
+        self.other_university = UniversityProfile.objects.create(
+            user_profile=self.other_university_user.career_profile,
+            institution_name="Analytics University Two",
+            is_verified=True,
+        )
+
+        self.student = StudentProfile.objects.create(
+            user_profile=self.student_user.career_profile,
+            university=self.university,
+            programme="Computer Science",
+            education_level="Undergraduate",
+            graduation_year=2027,
+        )
+        self.other_student = StudentProfile.objects.create(
+            user_profile=self.other_student_user.career_profile,
+            university=self.other_university,
+            programme="Information Technology",
+            education_level="Undergraduate",
+            graduation_year=2028,
+        )
+
+        self.skill = Skill.objects.create(
+            name="Analytics Python",
+            category="Programming",
+        )
+        self.second_skill = Skill.objects.create(
+            name="Analytics SQL",
+            category="Databases",
+        )
+
+        StudentSkill.objects.create(
+            student=self.student,
+            skill=self.skill,
+            level=80,
+            verified=True,
+            source=StudentSkill.Source.EDUCATOR,
+        )
+        StudentSkill.objects.create(
+            student=self.student,
+            skill=self.second_skill,
+            level=60,
+            verified=False,
+            source=StudentSkill.Source.SELF_REPORTED,
+        )
+        StudentSkill.objects.create(
+            student=self.other_student,
+            skill=self.skill,
+            level=70,
+            verified=True,
+        )
+
+        self.document = StudentDocument.objects.create(
+            student=self.student,
+            document_type=StudentDocument.DocumentType.CV,
+            original_filename="analytics_student_cv.pdf",
+            storage_key="documents/analytics_student_cv.pdf",
+            extraction_status=StudentDocument.ExtractionStatus.COMPLETED,
+            review_status=StudentDocument.ReviewStatus.VERIFIED,
+        )
+        self.second_document = StudentDocument.objects.create(
+            student=self.student,
+            document_type=StudentDocument.DocumentType.TRANSCRIPT,
+            original_filename="analytics_student_transcript.pdf",
+            storage_key="documents/analytics_student_transcript.pdf",
+        )
+        self.other_document = StudentDocument.objects.create(
+            student=self.other_student,
+            document_type=StudentDocument.DocumentType.CV,
+            original_filename="other_university_cv.pdf",
+            storage_key="documents/other_university_cv.pdf",
+        )
+
+        self.discovery = SkillDiscovery.objects.create(
+            name="Analytics Cloud Computing",
+            normalized_name="analytics cloud computing",
+        )
+        self.other_discovery = SkillDiscovery.objects.create(
+            name="Other University Skill",
+            normalized_name="other university skill",
+        )
+
+        # One discovery appearing in two documents must count only once.
+        SkillDiscoveryOccurrence.objects.create(
+            discovery=self.discovery,
+            document=self.document,
+        )
+        SkillDiscoveryOccurrence.objects.create(
+            discovery=self.discovery,
+            document=self.second_document,
+        )
+        SkillDiscoveryOccurrence.objects.create(
+            discovery=self.other_discovery,
+            document=self.other_document,
+        )
+
+        self.employer_user = self.create_user(
+            "analytics_employer", UserProfile.Role.EMPLOYER
+        )
+        self.employer = EmployerProfile.objects.create(
+            user_profile=self.employer_user.career_profile,
+            company_name="Analytics Test Employer",
+        )
+        self.vacancy = Vacancy.objects.create(
+            employer=self.employer,
+            title="Analytics Test Developer",
+            description="A test vacancy.",
+        )
+
+        self.application = JobApplication.objects.create(
+            student=self.student,
+            vacancy=self.vacancy,
+        )
+        self.other_application = JobApplication.objects.create(
+            student=self.other_student,
+            vacancy=self.vacancy,
+        )
+
+        self.analysis = IntelligenceAnalysis.objects.create(
+            analysis_type=IntelligenceAnalysis.AnalysisType.CAREER_MATCH,
+            student=self.student,
+            created_by=self.student_user,
+        )
+        self.other_analysis = IntelligenceAnalysis.objects.create(
+            analysis_type=IntelligenceAnalysis.AnalysisType.JOB_MATCH,
+            student=self.other_student,
+            created_by=self.other_student_user,
+        )
+
+    def create_user(self, username, role):
+        user = User.objects.create_user(
+            username=username,
+            password="TestPassword@2026",
+        )
+        UserProfile.objects.create(user=user, role=role)
+        return user
+
+    def get_analytics(self):
+        self.client.force_authenticate(user=self.university_user)
+        return self.client.get("/api/university/analytics/")
+
+    def test_unauthenticated_user_cannot_access_analytics(self):
+        response = self.client.get("/api/university/analytics/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_non_university_user_cannot_access_analytics(self):
+        self.client.force_authenticate(user=self.student_user)
+        response = self.client.get("/api/university/analytics/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_university_receives_its_own_analytics(self):
+        response = self.get_analytics()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        data = response.data
+        summary = data["summary"]
+
+        self.assertEqual(summary["total_students"], 1)
+        self.assertEqual(summary["total_skill_records"], 2)
+        self.assertEqual(summary["verified_skills"], 1)
+        self.assertEqual(summary["unverified_skills"], 1)
+        self.assertEqual(summary["total_documents"], 2)
+        self.assertEqual(summary["total_applications"], 1)
+        self.assertEqual(summary["total_analyses"], 1)
+        self.assertEqual(summary["total_skill_discoveries"], 1)
+
+    def test_analytics_excludes_other_university_records(self):
+        response = self.get_analytics()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        data = response.data
+
+        programmes = {
+            item["label"]: item["count"]
+            for item in data["students_by_programme"]
+        }
+        self.assertEqual(programmes.get("Computer Science"), 1)
+        self.assertNotIn("Information Technology", programmes)
+
+        discoveries = {
+            item["label"]: item["count"]
+            for item in data["discoveries_by_status"]
+        }
+        self.assertEqual(discoveries.get("Pending review"), 1)
+
+    def test_discovery_with_multiple_occurrences_is_counted_once(self):
+        response = self.get_analytics()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["summary"]["total_skill_discoveries"],
+            1,
+        )
+
+    def test_empty_university_returns_zero_counts_and_empty_groups(self):
+        empty_user = self.create_user(
+            "analytics_empty_university", UserProfile.Role.UNIVERSITY
+        )
+        UniversityProfile.objects.create(
+            user_profile=empty_user.career_profile,
+            institution_name="Empty Analytics University",
+            is_verified=True,
+        )
+
+        self.client.force_authenticate(user=empty_user)
+        response = self.client.get("/api/university/analytics/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["summary"]["total_students"], 0)
+        self.assertEqual(response.data["summary"]["total_skill_records"], 0)
+        self.assertEqual(response.data["summary"]["total_documents"], 0)
+        self.assertEqual(response.data["summary"]["total_applications"], 0)
+        self.assertEqual(response.data["summary"]["total_analyses"], 0)
+        self.assertEqual(
+            response.data["summary"]["total_skill_discoveries"], 0
+        )
+        self.assertEqual(response.data["students_by_programme"], [])
+

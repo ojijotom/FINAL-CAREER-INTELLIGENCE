@@ -1,5 +1,5 @@
 ﻿import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link,useLocation, useNavigate } from "react-router-dom";
 import { useAuth, roleHome, type UserRole } from "../../auth/AuthContext";
 import { getCurrentUser, loginAccount } from "../../api";
 
@@ -10,11 +10,12 @@ const roleLabels: Record<UserRole, string> = {
 };
 
 export default function Login() {
-  const navigate = useNavigate();
+ const navigate = useNavigate();
+  const location = useLocation();
   const { signIn } = useAuth();
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<UserRole>("student");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -48,8 +49,15 @@ export default function Login() {
         phone_number: profile.phone_number,
       };
 
-      signIn(user, tokens);
-      navigate(roleHome(profile.role), { replace: true });
+           signIn(user, tokens);
+
+      const redirectTo = location.state?.from?.pathname;
+
+      if (redirectTo && redirectTo.startsWith("/")) {
+        navigate(redirectTo, { replace: true });
+      } else {
+        navigate(roleHome(profile.role), { replace: true });
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -96,16 +104,39 @@ export default function Login() {
 
         <label>
           Password
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            placeholder="Enter your password"
-            autoComplete="current-password"
-            required
-          />
+          <div className="password-input-wrapper">
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={showPassword ? "text" : "password"}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A11 11 0 0121 12a11.8 11.8 0 01-3.2 4.2M6.2 6.2A11.8 11.8 0 003 12a11 11 0 005.5 5.8 10.8 10.8 0 005.5.9" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
+            </button>
+          </div>
         </label>
 
+        <div className="auth-forgot-password">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </div>
         {error && <div className="auth-error">{error}</div>}
 
         <button
@@ -123,3 +154,5 @@ export default function Login() {
     </section>
   );
 }
+
+

@@ -1,7 +1,11 @@
-﻿import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+﻿import { useState, useEffect, type FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, roleHome, type UserRole } from "../../auth/AuthContext";
-import { registerAccount } from "../../api";
+import {
+  registerAccount,
+  getPublicUniversities,
+  type PublicUniversity,
+} from "../../api";
 
 const roleOptions: {
   value: UserRole;
@@ -13,24 +17,25 @@ const roleOptions: {
     value: "student",
     title: "Student",
     description: "Discover careers, identify skill gaps and build employable skills.",
-    icon: "🎓",
+    icon: "\u{1F393}",
   },
   {
     value: "employer",
     title: "Employer",
     description: "Post jobs, discover talent and match candidates by skills.",
-    icon: "🏢",
+    icon: "\u{1F4BC}",
   },
   {
     value: "university",
     title: "University / Career Adviser",
     description: "Support students and monitor employability outcomes.",
-    icon: "🏫",
+    icon: "\u{1F3DB}\uFE0F",
   },
 ];
 
 export default function Register() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { signIn } = useAuth();
 
   const [role, setRole] = useState<UserRole>("student");
@@ -40,15 +45,55 @@ export default function Register() {
   const [email, setEmail] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [institution, setInstitution] = useState("");
+  const [universities, setUniversities] = useState<PublicUniversity[]>([]);
+  const [selectedUniversity, setSelectedUniversity] = useState("");
+  const [universitiesLoading, setUniversitiesLoading] = useState(true);
+  const [universitiesError, setUniversitiesError] = useState("");
   const [programme, setProgramme] = useState("");
+  const [educationLevel, setEducationLevel] = useState("");
+  const [graduationYear, setGraduationYear] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!success) return;
+
+    const timeout = window.setTimeout(() => {
+      setSuccess("");
+    }, 6000);
+
+    return () => window.clearTimeout(timeout);
+  }, [success]);
+  useEffect(() => {
+    let active = true;
+
+    getPublicUniversities()
+      .then((data) => {
+        if (active) setUniversities(data);
+      })
+      .catch(() => {
+        if (active) {
+          setUniversitiesError("Universities could not be loaded. You can register and join one later.");
+        }
+      })
+      .finally(() => {
+        if (active) setUniversitiesLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    setSuccess("");
 
     if (password !== confirmPassword) {
       setError("The passwords do not match.");
@@ -57,7 +102,7 @@ export default function Register() {
 
     setLoading(true);
 
-    const payload: Record<string, string> = {
+    const payload: Record<string, string | number> = {
       username: username.trim(),
       first_name: firstName.trim(),
       last_name: lastName.trim(),
@@ -73,6 +118,11 @@ export default function Register() {
 
     if (role === "student") {
       payload.programme = programme.trim();
+      payload.education_level = educationLevel;
+      if (selectedUniversity) {
+        payload.university_id = Number(selectedUniversity);
+      }
+      if (graduationYear) payload.graduation_year = graduationYear;
     } else if (role === "employer") {
       payload.company_name = institution.trim();
     } else {
@@ -82,6 +132,13 @@ export default function Register() {
     try {
       const result = await registerAccount(payload);
       const profile = result.user;
+      if (result.pending_verification) {
+        setSuccess(result.message);
+        return;
+      }
+      if (!result.tokens) {
+        throw new Error("Registration completed, but login tokens were not returned.");
+      }
 
       const fullName =
         `${profile.first_name} ${profile.last_name}`.trim() ||
@@ -100,7 +157,16 @@ export default function Register() {
         result.tokens,
       );
 
-      navigate(roleHome(profile.role), { replace: true });
+      const redirectTo = location.state?.from?.pathname;
+      if (
+        profile.role === "student" &&
+        redirectTo &&
+        redirectTo.startsWith("/jobs/")
+      ) {
+        navigate(redirectTo, { replace: true });
+      } else {
+        navigate(roleHome(profile.role), { replace: true });
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -129,6 +195,7 @@ export default function Register() {
             onClick={() => {
               setRole(option.value);
               setError("");
+    setSuccess("");
             }}
           >
             <span className="role-icon">{option.icon}</span>
@@ -138,6 +205,23 @@ export default function Register() {
         ))}
       </div>
 
+      {success && (
+        <div className="registration-toast" role="status">
+          <div className="registration-toast-icon">?</div>
+          <div className="registration-toast-content">
+            <strong>Registration submitted</strong>
+            <p>{success} You can sign in after approval.</p>
+          </div>
+          <button
+            type="button"
+            className="registration-toast-close"
+            aria-label="Dismiss notification"
+            onClick={() => setSuccess("")}
+          >
+            ï¿½
+          </button>
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="form">
         <div className="two-inputs">
           <label>
@@ -195,15 +279,68 @@ export default function Register() {
         </label>
 
         {role === "student" && (
-          <label>
-            Programme
-            <input
-              value={programme}
-              onChange={(e) => setProgramme(e.target.value)}
-              placeholder="BSc Computer Science"
-              required
-            />
-          </label>
+          <>
+            <label>
+              Education level
+              <select
+                value={educationLevel}
+                onChange={(e) => setEducationLevel(e.target.value)}
+                required
+              >
+                <option value="">Select your education level</option>
+                <option value="Certificate">Certificate</option>
+                <option value="Diploma">Diploma</option>
+                <option value="Higher Diploma">Higher Diploma</option>
+                <option value="Undergraduate">Undergraduate</option>
+                <option value="Postgraduate Diploma">Postgraduate Diploma</option>
+                <option value="Master's Degree">Master's Degree</option>
+                <option value="Doctorate (PhD)">Doctorate (PhD)</option>
+                <option value="Other">Other</option>
+              </select>
+            </label>
+
+            <label>
+              Programme / Course
+              <input
+                value={programme}
+                onChange={(e) => setProgramme(e.target.value)}
+                placeholder="e.g. Diploma in Information Technology"
+                required
+              />
+            </label>
+
+            <label>
+              Expected graduation year
+              <input
+                type="number"
+                min="1950"
+                max="2100"
+                value={graduationYear}
+                onChange={(e) => setGraduationYear(e.target.value)}
+                placeholder="e.g. 2027"
+              />
+            </label>
+            <label>
+              University / Institution (optional)
+              <select
+                value={selectedUniversity}
+                onChange={(e) => setSelectedUniversity(e.target.value)}
+              >
+                <option value="">Not affiliated / Choose later</option>
+                {universities.map((university) => (
+                  <option key={university.id} value={university.id}>
+                    {university.institution_name}
+                    {university.location ? ` — ${university.location}` : ""}
+                  </option>
+                ))}
+              </select>
+              {universitiesLoading && <small>Loading verified universities...</small>}
+              {universitiesError && <small>{universitiesError}</small>}
+              {!universitiesLoading && !universitiesError && universities.length === 0 && (
+                <small>No verified universities are currently available. You can join one later.</small>
+              )}
+            </label>
+          </>
         )}
 
         {role === "employer" && (
@@ -232,28 +369,68 @@ export default function Register() {
 
         <label>
           Password
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            placeholder="Create a password"
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
+          <div className="password-input-wrapper">
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={showPassword ? "text" : "password"}
+              placeholder="Create a password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+            />
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A11 11 0 0121 12a11.8 11.8 0 01-3.2 4.2M6.2 6.2A11.8 11.8 0 003 12a11 11 0 005.5 5.8 10.8 10.8 0 005.5.9" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
+            </button>
+          </div>
         </label>
 
         <label>
           Confirm password
-          <input
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            type="password"
-            placeholder="Enter your password again"
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
+          <div className="password-input-wrapper">
+            <input
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              type={showConfirmPassword ? "text" : "password"}
+              placeholder="Enter your password again"
+              autoComplete="new-password"
+              minLength={8}
+              required
+            />
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowConfirmPassword((visible) => !visible)}
+              aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+              aria-pressed={showConfirmPassword}
+            >
+              {showConfirmPassword ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A11 11 0 0121 12a11.8 11.8 0 01-3.2 4.2M6.2 6.2A11.8 11.8 0 003 12a11 11 0 005.5 5.8 10.8 10.8 0 005.5.9" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
+            </button>
+          </div>
         </label>
 
         {error && <div className="auth-error">{error}</div>}
@@ -275,3 +452,11 @@ export default function Register() {
     </section>
   );
 }
+
+
+
+
+
+
+
+

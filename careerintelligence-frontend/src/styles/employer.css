@@ -203,3 +203,142 @@
   .employer-portal .job-applications, .employer-portal .job-row .status { display: none; }
   .employer-portal .view-public { display: none; }
 }
+
+/* Mobile navigation: Employer portal */
+.employer-mobile-menu-toggle,
+.employer-mobile-menu-backdrop {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .employer-portal.employer-app {
+    display: block;
+  }
+
+  .employer-mobile-menu-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    width: 42px;
+    height: 42px;
+    border: 1px solid #dce2ee;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #172033;
+    cursor: pointer;
+    z-index: 45;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, .10);
+  }
+
+  .employer-portal .employer-sidebar {
+    width: min(290px, 85vw);
+    padding: 24px 16px;
+    transform: translateX(-105%);
+    transition: transform .25s ease;
+    z-index: 40;
+    overflow-y: auto;
+    box-shadow: 8px 0 25px rgba(0, 0, 0, .15);
+  }
+
+  .employer-app.mobile-menu-open .employer-sidebar {
+    transform: translateX(0);
+  }
+
+  .employer-portal .employer-brand {
+    justify-content: flex-start;
+    padding: 6px 10px 25px;
+  }
+
+  .employer-portal .employer-brand span:last-child,
+  .employer-portal .portal-label,
+  .employer-portal .employer-nav-link span:last-child,
+  .employer-portal .sidebar-help,
+  .employer-portal .employer-account div:last-child {
+    display: block;
+  }
+
+  .employer-portal .employer-nav-link {
+    justify-content: flex-start;
+    padding: 11px 12px;
+  }
+
+  .employer-portal .employer-main {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .employer-portal .employer-topbar {
+    padding-left: 68px;
+  }
+
+  .employer-mobile-menu-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: rgba(10, 16, 30, .55);
+    z-index: 35;
+    cursor: pointer;
+  }
+}
+
+/* Prevent employer content from forcing page overflow */
+.employer-main,
+.employer-content,
+.employer-portal .page {
+  min-width: 0;
+  max-width: 100%;
+}
+
+
+/* Responsive employer form actions */
+.employer-portal .form-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .employer-portal .form-actions > button {
+    flex: 1 1 100%;
+  }
+}
+
+/* Keep employer form controls within their containers */
+.employer-portal input,
+.employer-portal textarea,
+.employer-portal select {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Additional employer dashboard mobile adjustments */
+@media (max-width: 500px) {
+  .employer-portal .application-row {
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .employer-portal .candidate-profile-hero {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .employer-portal .candidate-profile-hero .hero-match {
+    grid-column: 2;
+  }
+
+  .employer-portal .mini-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .employer-portal .panel {
+    padding: 16px;
+  }
+}

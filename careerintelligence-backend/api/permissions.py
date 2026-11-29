@@ -1,4 +1,4 @@
-
+﻿
 from rest_framework.permissions import BasePermission
 
 
@@ -29,7 +29,16 @@ class BaseRolePermission(BasePermission):
         if profile is None:
             return False
 
-        return profile.role in self.allowed_roles
+        if profile.role not in self.allowed_roles:
+            return False
+
+        # University accounts must be verified before accessing
+        # any university-protected endpoint.
+        if profile.role == "university":
+            university = getattr(profile, "university_profile", None)
+            return bool(university and university.is_verified)
+
+        return True
 
 
 class IsStudent(BaseRolePermission):
@@ -188,3 +197,27 @@ class IsUniversityRecordOwner(BaseOwnedRecordPermission):
             return obj.university_id == university.pk
 
         return False
+
+class IsSkillCatalogueReviewer(BasePermission):
+    """
+    Allow university users and Django administrators
+    to review discovered catalogue skills.
+    """
+
+    def has_permission(self, request, view):
+        user = request.user
+
+        if not user or not user.is_authenticated:
+            return False
+
+        if user.is_staff or user.is_superuser:
+            return True
+
+        profile = getattr(user, "career_profile", None)
+
+        if profile is None or profile.role != "university":
+            return False
+
+        university = getattr(profile, "university_profile", None)
+        return bool(university and university.is_verified)
+

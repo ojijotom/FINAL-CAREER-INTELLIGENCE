@@ -164,20 +164,27 @@ class StudentCareerGuidanceTests(TestCase):
 
     @patch("api.career_guidance.generate_guidance")
     @patch("api.career_guidance.is_ai_configured", return_value=False)
-    def test_unconfigured_ai_returns_service_unavailable(
+    def test_unconfigured_ai_returns_local_career_analysis(
         self,
         mock_configured,
         mock_generate,
     ):
         self.client.force_authenticate(user=self.student_user)
+        career = self.create_career()
 
         response = self.client.post(self.url, {}, format="json")
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_503_SERVICE_UNAVAILABLE,
+            status.HTTP_200_OK,
         )
 
+        self.assertEqual(len(response.data["career_results"]), 1)
+        self.assertEqual(
+            response.data["career_results"][0]["career_id"],
+            career.pk,
+        )
+        self.assertIn("AI-generated explanations", response.data["guidance"])
         mock_generate.assert_not_called()
 
     @patch("api.career_guidance.generate_guidance")
@@ -196,8 +203,8 @@ class StudentCareerGuidanceTests(TestCase):
             status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
+        self.assertIn("detail", response.data)
         mock_generate.assert_not_called()
-
     @patch(
         "api.career_guidance.generate_guidance",
         side_effect=AIGenerationError("Provider unavailable"),
@@ -215,7 +222,7 @@ class StudentCareerGuidanceTests(TestCase):
         ],
     )
     @patch("api.career_guidance.is_ai_configured", return_value=True)
-    def test_ai_generation_failure_returns_bad_gateway(
+    def test_ai_generation_failure_preserves_local_analysis(
         self,
         mock_configured,
         mock_match,
@@ -242,8 +249,18 @@ class StudentCareerGuidanceTests(TestCase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_502_BAD_GATEWAY,
+            status.HTTP_200_OK,
         )
 
-        self.assertIn("detail", response.data)
+        self.assertEqual(len(response.data["career_results"]), 1)
+        self.assertEqual(
+            response.data["career_results"][0]["career_title"],
+            "Software Developer",
+        )
+        self.assertIn("AI-generated explanations", response.data["guidance"])
         self.assertNotIn("Provider unavailable", str(response.data))
+
+
+
+
+

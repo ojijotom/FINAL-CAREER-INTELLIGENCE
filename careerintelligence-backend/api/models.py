@@ -1,4 +1,4 @@
-
+﻿
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
@@ -109,6 +109,7 @@ class Skill(models.Model):
     name = models.CharField(max_length=150, unique=True)
     category = models.CharField(max_length=100, blank=True)
     description = models.TextField(blank=True)
+    aliases = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -409,6 +410,41 @@ class JobApplication(models.Model):
 # 6. STUDENT DOCUMENTS
 # ============================================================
 
+
+# ============================================================
+# STUDENT NOTIFICATIONS
+# ============================================================
+
+class Notification(models.Model):
+    student = models.ForeignKey(
+        StudentProfile,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    application = models.ForeignKey(
+        JobApplication,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="notifications",
+    )
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["student", "is_read", "created_at"],
+                name="notification_student_read_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title} - {self.student}"
+
 class StudentDocument(models.Model):
     class DocumentType(models.TextChoices):
         CV = "cv", "CV"
@@ -544,3 +580,79 @@ class IntelligenceAnalysis(models.Model):
 
     def __str__(self):
         return f"{self.analysis_type} - {self.created_at}"
+
+# ============================================================
+#  NEW SKILL DISCOVERY AND REVIEW
+# ============================================================
+
+class SkillDiscovery(models.Model):
+    class ReviewStatus(models.TextChoices):
+        PENDING = "pending", "Pending review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        MERGED = "merged", "Merged with existing skill"
+
+    name = models.CharField(max_length=150)
+    normalized_name = models.CharField(max_length=150, unique=True)
+    suggested_category = models.CharField(max_length=100, blank=True)
+    aliases = models.JSONField(default=list, blank=True)
+    description = models.TextField(blank=True)
+
+    review_status = models.CharField(
+        max_length=20,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.PENDING,
+    )
+
+    approved_skill = models.ForeignKey(
+        Skill,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="discovery_records",
+    )
+
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_skill_discoveries",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.review_status})"
+
+
+class SkillDiscoveryOccurrence(models.Model):
+    discovery = models.ForeignKey(
+        SkillDiscovery,
+        on_delete=models.CASCADE,
+        related_name="occurrences",
+    )
+    document = models.ForeignKey(
+        "StudentDocument",
+        on_delete=models.CASCADE,
+        related_name="skill_discovery_occurrences",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["discovery", "document"],
+                name="uniq_skill_discovery_document",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.discovery.name} - document {self.document_id}"
+
+

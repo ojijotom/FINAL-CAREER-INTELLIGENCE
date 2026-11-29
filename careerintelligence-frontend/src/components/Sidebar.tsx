@@ -1,24 +1,52 @@
-import { NavLink } from "react-router-dom";
-import { Link } from "react-router-dom";
-const links = [
-  { to: "/student/dashboard", label: "Dashboard", icon: "⌂" },
-  { to: "/student/careers", label: "Careers", icon: "◎" },
-  { to: "/student/skills", label: "Skills", icon: "◆" },
-  { to: "/student/skill-gap", label: "Skill Gap", icon: "△" },
-  { to: "/student/jobs", label: "Jobs", icon: "▣" },
-  { to: "/student/profile", label: "Profile", icon: "●" },
-  { to: "/student/evidence", label: "My Evidence", icon: "📄" },
-  { to: "/student/settings", label: "Settings", icon: "⚙" },
+import { NavLink, Link, useNavigate } from "react-router-dom";
+import {
+  LayoutDashboard,
+  BriefcaseBusiness,
+  Code,
+  ChartNoAxesColumnIncreasing,
+  ClipboardList,
+  UserRound,
+  FileText,
+  Settings,
+  LogOut,
+} from "lucide-react";
+import { useAuth } from "../auth/AuthContext";
 
-    
-    
-    
-  
+const links = [
+  { to: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/student/careers", label: "Careers", icon: BriefcaseBusiness },
+  { to: "/student/skills", label: "Skills", icon: Code },
+  { to: "/student/skill-gap", label: "Skill Gap", icon: ChartNoAxesColumnIncreasing },
+  { to: "/student/jobs", label: "Jobs", icon: ClipboardList },
+  { to: "/student/profile", label: "Profile", icon: UserRound },
+  { to: "/student/evidence", label: "My Evidence", icon: FileText },
+  { to: "/student/settings", label: "Settings", icon: Settings },
 ];
 
-export default function Sidebar() {
+interface SidebarProps {
+  id?: string;
+  onNavigate?: () => void;
+}
+
+export default function Sidebar({ id, onNavigate }: SidebarProps) {
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const displayName = user?.name?.trim() || user?.username || "User";
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "U";
+
+  const roleLabel = user?.role
+    ? user.role.charAt(0).toUpperCase() + user.role.slice(1)
+    : "Account";
+
   return (
-    <aside className="sidebar">
+    <aside id={id} className="sidebar">
       <Link to="/" className="brand sidebar-brand">
         <span className="brand-mark">CI</span>
         <span>Career Intelligence</span>
@@ -27,24 +55,47 @@ export default function Sidebar() {
       <div className="sidebar-section-title">MAIN MENU</div>
 
       <nav className="sidebar-nav">
-        {links.map((link) => (
-          <NavLink
-            key={link.to}
-            to={link.to}
-            className={({ isActive }) => isActive ? "side-link active" : "side-link"}
-          >
-            <span className="side-icon">{link.icon}</span>
-            <span>{link.label}</span>
-          </NavLink>
-        ))}
+        {links.map((link) => {
+          const Icon = link.icon;
+
+          return (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                isActive ? "side-link active" : "side-link"
+              }
+            >
+              <span className="side-icon">
+                <Icon size={18} strokeWidth={2} aria-hidden="true" />
+              </span>
+              <span>{link.label}</span>
+            </NavLink>
+          );
+        })}
       </nav>
+
+      <button
+        type="button"
+        className="side-link logout-link"
+        onClick={() => {
+          signOut();
+          navigate("/login", { replace: true });
+        }}
+      >
+        <span className="side-icon">
+          <LogOut size={18} strokeWidth={2} aria-hidden="true" />
+        </span>
+        <span>Log out</span>
+      </button>
 
       <div className="sidebar-footer">
         <div className="mini-profile">
-          <div className="avatar">AS</div>
+          <div className="avatar">{initials}</div>
           <div>
-            <strong>Alex Student</strong>
-            <span>Student</span>
+            <strong>{displayName}</strong>
+            <span>{roleLabel}</span>
           </div>
         </div>
       </div>

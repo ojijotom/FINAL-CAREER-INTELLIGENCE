@@ -1,4 +1,4 @@
-from django.urls import path
+﻿from django.urls import path
 
 from .auth_serializers import EmailOrUsernameTokenObtainPairSerializer
 from rest_framework_simplejwt.views import (
@@ -39,7 +39,16 @@ urlpatterns = [
     ),
 
     path(
-        "student/profile/",
+        "auth/password-reset/",
+        views.PasswordResetRequestView.as_view(),
+        name="password_reset_request",
+    ),
+    path(
+        "auth/password-reset/confirm/",
+        views.PasswordResetConfirmView.as_view(),
+        name="password_reset_confirm",
+    ),
+    path(        "student/profile/",
         views.StudentProfileView.as_view(),
         name="student_profile",
     ),
@@ -80,9 +89,83 @@ urlpatterns = [
         name="student_dashboard",
     ),
         path(
+        "universities/",
+        views.PublicUniversitiesView.as_view(),
+        name="public_universities",
+    ),
+    path(        "careers/",
+        views.PublicCareersView.as_view(),
+        name="public_careers",
+    ),
+    path(
         "student/vacancies/",
         views.StudentVacanciesView.as_view(),
         name="student_vacancies",
     ),
-]
+    path(
+        "university/skill-discoveries/",
+        views.SkillDiscoveryReviewView.as_view(),
+        name="university_skill_discoveries",
+    ),
+    path(
+        "university/skill-discoveries/<int:pk>/",
+        views.SkillDiscoveryReviewDetailView.as_view(),
+        name="university_skill_discovery_review",
+    ),    path(
+        "employer/profile/",
+        views.EmployerProfileView.as_view(),
+        name="employer_profile",
+    ),
+    path(
+        "employer/vacancies/",
+        views.EmployerVacanciesView.as_view(),
+        name="employer_vacancies",
+    ),
+    path(
+        "employer/vacancies/<int:pk>/",
+        views.EmployerVacancyDetailView.as_view(),
+        name="employer_vacancy_detail",
+    ),    path(
+        "student/notifications/",
+        views.StudentNotificationsView.as_view(),
+        name="student_notifications",
+    ),
+    path(
+        "student/notifications/<int:pk>/",
+        views.StudentNotificationDetailView.as_view(),
+        name="student_notification_detail",
+    ),
+    path(        "student/applications/",
+        views.StudentApplicationsView.as_view(),
+        name="student_applications",
+    ),
+    path(
+        "employer/applications/",
+        views.EmployerApplicationsView.as_view(),
+        name="employer_applications",
+    ),
+    path(
+        "employer/applications/<int:pk>/",
+        views.EmployerApplicationDetailView.as_view(),
+        name="employer_application_detail",
+    ),
+    path(
+        "university/students/",
+        views.UniversityStudentsView.as_view(),
+        name="university_students",
+    ),    path(
+        "university/analytics/",
+        views.UniversityAnalyticsView.as_view(),
+        name="university_analytics",
+    ),]
+
+
+
+
+
+
+
+
+
+
 

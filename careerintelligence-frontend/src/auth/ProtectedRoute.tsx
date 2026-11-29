@@ -1,4 +1,4 @@
-﻿import { Navigate, Outlet } from "react-router-dom";
+﻿import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { roleHome, useAuth, type UserRole } from "./AuthContext";
 
 export default function ProtectedRoute({
@@ -7,9 +7,9 @@ export default function ProtectedRoute({
   allowedRole: UserRole;
 }) {
   const { user, accessToken } = useAuth();
-
+  const location = useLocation();
   if (!user || !accessToken) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   if (user.role !== allowedRole) {

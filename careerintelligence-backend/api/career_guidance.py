@@ -1,4 +1,4 @@
-﻿"""Student career guidance API powered by deterministic scoring and OpenAI."""
+﻿"""Student career guidance API powered by deterministic scoring and optional OpenAI."""
 
 from django.shortcuts import get_object_or_404
 
@@ -25,19 +25,13 @@ class StudentCareerGuidanceView(APIView):
     """
     Generate personalised career guidance for the authenticated student.
 
-    Career compatibility is calculated by the Python engine.
-    OpenAI only explains the calculated results.
+    Career matches, skill gaps, and learning recommendations are calculated
+    locally. AI is optional and only enhances the results.
     """
 
     permission_classes = [IsStudent]
 
     def post(self, request):
-        if not is_ai_configured():
-            return Response(
-                {"detail": "AI guidance is not configured on the server."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
         student_profile = get_object_or_404(
             StudentProfile.objects.select_related("user_profile"),
             user_profile__user=request.user,
@@ -102,7 +96,7 @@ class StudentCareerGuidanceView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        # Python calculates and ranks the compatibility scores.
+        # Calculate career compatibility locally.
         calculated_results = match_careers(
             student_data,
             career_inputs,
@@ -145,30 +139,25 @@ class StudentCareerGuidanceView(APIView):
             "skills": student_skills,
         }
 
-        prompt = build_career_guidance_prompt(
-            student_summary,
-            enriched_results,
+        # AI is optional. Never allow AI failure to block local analysis.
+        guidance = (
+            "Your career matches, skill gaps, and learning recommendations "
+            "were calculated using the Career Intelligence analysis engine. "
+            "AI-generated explanations are currently unavailable, but you can "
+            "still use the results below to plan your career development."
         )
 
-        try:
-            guidance = generate_guidance(prompt)
+        if is_ai_configured():
+            try:
+                prompt = build_career_guidance_prompt(
+                    student_summary,
+                    enriched_results,
+                )
+                guidance = generate_guidance(prompt)
 
-        except AIConfigurationError:
-            return Response(
-                {"detail": "AI guidance is not configured on the server."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        except AIGenerationError:
-            return Response(
-                {
-                    "detail": (
-                        "Career guidance could not be generated right now. "
-                        "Please try again later."
-                    )
-                },
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            except (AIConfigurationError, AIGenerationError):
+                # Keep the local results and fallback guidance.
+                pass
 
         return Response(
             {
@@ -178,3 +167,4 @@ class StudentCareerGuidanceView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+

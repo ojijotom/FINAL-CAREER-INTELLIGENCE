@@ -1,15 +1,22 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   getStudentProfile,
+  getPublicUniversities,
   updateStudentProfile,
+  type PublicUniversity,
   type StudentProfileData,
 } from "../../api";
 import { useAuth } from "../../auth/AuthContext";
+import { useToast } from "../../components/ToastProvider";
 
 export default function Profile() {
   const { user, accessToken } = useAuth();
+  const { showToast } = useToast();
 
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
+  const [universities, setUniversities] = useState<PublicUniversity[]>([]);
+  const [universityId, setUniversityId] = useState("");
+  const [initialUniversityId, setInitialUniversityId] = useState<number | null>(null);
   const [educationLevel, setEducationLevel] = useState("");
   const [programme, setProgramme] = useState("");
   const [graduationYear, setGraduationYear] = useState("");
@@ -34,11 +41,17 @@ export default function Profile() {
       }
 
       try {
-        const data = await getStudentProfile(accessToken);
+        const [data, availableUniversities] = await Promise.all([
+          getStudentProfile(accessToken),
+          getPublicUniversities(),
+        ]);
 
         if (!active) return;
 
         setProfile(data);
+        setUniversities(availableUniversities);
+        setUniversityId(data.university === null ? "" : String(data.university));
+        setInitialUniversityId(data.university);
         setEducationLevel(data.education_level || "");
         setProgramme(data.programme || "");
         setGraduationYear(
@@ -81,6 +94,7 @@ export default function Profile() {
 
     try {
       const result = await updateStudentProfile(accessToken, {
+        university: universityId ? Number(universityId) : null,
         programme,
         education_level: educationLevel,
         graduation_year: graduationYear
@@ -96,11 +110,9 @@ export default function Profile() {
       });
 
       setProfile(result.profile);
-      setSaved(true);
+      showToast("Profile saved successfully to your account.", "success");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not save your profile.",
-      );
+      showToast(err instanceof Error ? err.message : "Could not save your profile.", "error");
     } finally {
       setSaving(false);
     }
@@ -128,12 +140,6 @@ export default function Profile() {
 
       {error && <div className="error-message">{error}</div>}
 
-      {saved && (
-        <div className="success-message">
-          Profile saved successfully to your account.
-        </div>
-      )}
-
       {!loading && profile && (
         <form className="card form profile-form" onSubmit={handleSubmit}>
           <div className="profile-avatar">{initials}</div>
@@ -151,14 +157,17 @@ export default function Profile() {
 
           <label>
             University
-            <input
-              value={
-                profile.university === null
-                  ? "Not linked to a university"
-                  : `University record #${profile.university}`
-              }
-              readOnly
-            />
+            <select
+              value={universityId}
+              onChange={(event) => setUniversityId(event.target.value)}
+            >
+              <option value="">Not linked to a university</option>
+              {universities.map((university) => (
+                <option key={university.id} value={university.id}>
+                  {university.institution_name} - {university.location}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label>
@@ -241,3 +250,8 @@ export default function Profile() {
     </div>
   );
 }
+
+
+
+
+

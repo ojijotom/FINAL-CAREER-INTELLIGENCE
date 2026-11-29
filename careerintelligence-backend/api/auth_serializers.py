@@ -1,8 +1,9 @@
-
+﻿
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import (
     UserProfile,
@@ -58,9 +59,25 @@ class RegisterSerializer(serializers.Serializer):
         allow_blank=False,
     )
     programme = serializers.CharField(
-    max_length=200,
-    required=False,
-    allow_blank=True,
+        max_length=200,
+        required=False,
+        allow_blank=True,
+    )
+    education_level = serializers.CharField(
+        max_length=100,
+        required=False,
+        allow_blank=True,
+    )
+    graduation_year = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1950,
+        max_value=2100,
+    )
+    university_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
     )
     def validate_username(self, value):
         value = value.strip()
@@ -113,6 +130,24 @@ class RegisterSerializer(serializers.Serializer):
                     "institution_name": "Institution name is required."
                 })
 
+        university_id = attrs.get("university_id")
+
+        if university_id is not None:
+            if role != UserProfile.Role.STUDENT:
+                raise serializers.ValidationError({
+                    "university_id": "Only student accounts can select a university."
+                })
+
+            try:
+                attrs["university"] = UniversityProfile.objects.get(
+                    pk=university_id,
+                    is_verified=True,
+                )
+            except UniversityProfile.DoesNotExist:
+                raise serializers.ValidationError({
+                    "university_id": "Select a valid, verified university."
+                })
+
         return attrs
 
     @transaction.atomic
@@ -126,6 +161,10 @@ class RegisterSerializer(serializers.Serializer):
         company_name = validated_data.pop("company_name", "")
         institution_name = validated_data.pop("institution_name", "")
         programme = validated_data.pop("programme", "")
+        education_level = validated_data.pop("education_level", "")
+        graduation_year = validated_data.pop("graduation_year", None)
+        university = validated_data.pop("university", None)
+        validated_data.pop("university_id", None)
 
         user = User.objects.create_user(
             password=password,
@@ -141,7 +180,10 @@ class RegisterSerializer(serializers.Serializer):
         if role == UserProfile.Role.STUDENT:
             StudentProfile.objects.create(
                 user_profile=user_profile,
+                university=university,
                 programme=programme.strip(),
+                education_level=education_level.strip(),
+                graduation_year=graduation_year,
             )
         elif role == UserProfile.Role.EMPLOYER:
             EmployerProfile.objects.create(
@@ -176,4 +218,19 @@ class EmailOrUsernameTokenObtainPairSerializer(
                     User.USERNAME_FIELD,
                 )
 
-        return super().validate(attrs)
+        data = super().validate(attrs)
+
+        profile = getattr(self.user, "career_profile", None)
+
+        if profile and profile.role == UserProfile.Role.UNIVERSITY:
+            university = getattr(profile, "university_profile", None)
+
+            if not university or not university.is_verified:
+                raise AuthenticationFailed(
+                    "Your university account is awaiting administrator verification."
+                )
+
+        return data
+
+
+

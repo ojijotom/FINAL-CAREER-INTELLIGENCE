@@ -3,9 +3,26 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   getStudentDashboard,
+  getStudentNotifications,
+  markStudentNotificationAsRead,
+  type StudentNotification,
   type StudentDashboardData,
 } from "../../api";
 import { useAuth } from "../../auth/AuthContext";
+
+function formatApplicationStatus(status: string): string {
+  const labels: Record<string, string> = {
+    submitted: "Application received",
+    reviewing: "Under review",
+    shortlisted: "Shortlisted",
+    interview: "Interview stage",
+    offered: "Job offer received",
+    rejected: "Application unsuccessful",
+    withdrawn: "Application withdrawn",
+  };
+
+  return labels[status] ?? status.replaceAll("_", " ");
+}
 
 export default function Dashboard() {
   const { user, accessToken } = useAuth();
@@ -13,6 +30,8 @@ export default function Dashboard() {
   const [data, setData] = useState<StudentDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notifications, setNotifications] = useState<StudentNotification[]>([]);
+  const [notificationError, setNotificationError] = useState("");
 
   useEffect(() => {
     if (!accessToken) {
@@ -41,6 +60,23 @@ export default function Dashboard() {
         }
       } finally {
         if (!cancelled) setLoading(false);
+      }
+
+      try {
+        const items = await getStudentNotifications(accessToken!);
+
+        if (!cancelled) {
+          setNotifications(items);
+          setNotificationError("");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setNotificationError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load notifications.",
+          );
+        }
       }
     }
 
@@ -110,6 +146,30 @@ export default function Dashboard() {
       letter.toUpperCase(),
     );
 
+  async function handleMarkNotificationAsRead(notificationId: number) {
+    if (!accessToken) return;
+
+    try {
+      await markStudentNotificationAsRead(accessToken, notificationId);
+
+      setNotifications((current) =>
+        current.map((notification) =>
+          notification.id === notificationId
+            ? { ...notification, is_read: true }
+            : notification,
+        ),
+      );
+
+      setNotificationError("");
+    } catch (err) {
+      setNotificationError(
+        err instanceof Error
+          ? err.message
+          : "Failed to update notification.",
+      );
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-header">
@@ -124,6 +184,57 @@ export default function Dashboard() {
           Update profile
         </Link>
       </div>
+
+      <section className="dashboard-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">UPDATES</span>
+            <h2>Notifications</h2>
+          </div>
+          <span>
+            {notifications.filter((notification) => !notification.is_read).length} unread
+          </span>
+        </div>
+
+        {notificationError && (
+          <div className="card">
+            <p>{notificationError}</p>
+          </div>
+        )}
+
+        {notifications.length === 0 ? (
+          <div className="card">
+            <p>You have no notifications yet.</p>
+          </div>
+        ) : (
+          <div className="card">
+            {notifications.map((notification) => (
+              <div className="skill-item" key={notification.id}>
+                <div>
+                  <strong>{notification.title}</strong>
+                  <p>{notification.message}</p>
+                  <small>
+                    {new Date(notification.created_at).toLocaleString()}
+                  </small>
+                </div>
+
+                {notification.is_read ? (
+                  <span>Read</span>
+                ) : (
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      void handleMarkNotificationAsRead(notification.id)
+                    }
+                  >
+                    Mark as read
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section className="dashboard-grid">
         <div className="stat-card highlight">
@@ -315,6 +426,12 @@ export default function Dashboard() {
             <span className="eyebrow">APPLICATION ACTIVITY</span>
             <h2>Recent applications</h2>
           </div>
+          <button
+            className="secondary-button"
+            onClick={() => window.location.reload()}
+          >
+            Refresh status
+          </button>
         </div>
 
         {applications.length === 0 ? (
@@ -332,7 +449,7 @@ export default function Dashboard() {
                     {new Date(application.applied_at).toLocaleDateString()}
                   </small>
                 </div>
-                <span>{application.status.replaceAll("_", " ")}</span>
+                <span>{formatApplicationStatus(application.status)}</span>
               </div>
             ))}
           </div>
@@ -341,3 +458,11 @@ export default function Dashboard() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
